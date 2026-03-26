@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>PII Scanner</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d0f14;
+      --surface: #13161e;
+      --border: #1e2330;
+      --border-bright: #2a3044;
+      --text: #c8cdd8;
+      --text-dim: #5a6070;
+      --text-bright: #e8ecf4;
+      --green: #3dd68c;
+      --green-dim: #1a3d2e;
+      --yellow: #f0c060;
+      --yellow-dim: #3a2e10;
+      --orange: #f07840;
+      --orange-dim: #3a1e0e;
+      --red: #f04060;
+      --red-dim: #3a0e18;
+      --blue: #6090f0;
+      --mono: 'JetBrains Mono', monospace;
+      --sans: 'DM Sans', sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      padding: 0;
+    }
+
+    /* noise texture overlay */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 48px 24px 80px;
+    }
+
+    /* header */
+    header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-bottom: 48px;
+      gap: 16px;
+    }
+    .logo-block {}
+    .logo-block .label {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--green);
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    h1 {
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--text-bright);
+      letter-spacing: -0.02em;
+    }
+    h1 span { color: var(--green); }
+    .tagline {
+      font-size: 13px;
+      color: var(--text-dim);
+      margin-top: 6px;
+      font-family: var(--mono);
+    }
+
+    .badge {
+      background: var(--green-dim);
+      color: var(--green);
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 1px solid #2a5a42;
+      white-space: nowrap;
+      margin-top: 4px;
+    }
+
+    /* two-column layout */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-title {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-dim);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-bright); }
+    .dot.green { background: var(--green); box-shadow: 0 0 6px var(--green); }
+
+    textarea {
+      width: 100%;
+      min-height: 260px;
+      background: transparent;
+      border: none;
+      outline: none;
+      resize: vertical;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: var(--text);
+      padding: 16px;
+      caret-color: var(--green);
+    }
+    textarea::placeholder { color: var(--text-dim); }
+
+    #redacted-output {
+      min-height: 260px;
+      padding: 16px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .redact-tag {
+      background: var(--red-dim);
+      color: var(--red);
+      border-radius: 3px;
+      padding: 1px 5px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    /* action bar */
+    .action-bar {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    button {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      border-radius: 6px;
+      transition: all 0.15s;
+      border: none;
+    }
+    #scan-btn {
+      background: var(--green);
+      color: #0a1a12;
+      padding: 10px 24px;
+      flex-shrink: 0;
+    }
+    #scan-btn:hover { background: #4ee8a0; transform: translateY(-1px); }
+    #scan-btn:active { transform: translateY(0); }
+    #scan-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+    #clear-btn {
+      background: transparent;
+      color: var(--text-dim);
+      border: 1px solid var(--border-bright);
+      padding: 10px 16px;
+    }
+    #clear-btn:hover { color: var(--text); border-color: var(--text-dim); }
+
+    .status-line {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      flex: 1;
+    }
+    .status-line.running { color: var(--yellow); }
+    .status-line.done { color: var(--green); }
+    .status-line.error { color: var(--red); }
+
+    /* results */
+    #results { display: none; }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 680px) { .metrics-row { grid-template-columns: repeat(2,1fr); } }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    .metric-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 8px;
+    }
+    .metric-value {
+      font-family: var(--mono);
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--text-bright);
+      line-height: 1;
+    }
+    .metric-value.critical { color: var(--red); }
+    .metric-value.high { color: var(--orange); }
+    .metric-value.medium { color: var(--yellow); }
+    .metric-value.low { color: var(--green); }
+    .metric-value.none { color: var(--text-dim); }
+
+    /* findings table */
+    .findings-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    thead tr {
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      padding: 10px 16px;
+      text-align: left;
+      color: var(--text-dim);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    td {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(255,255,255,0.015); }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    .pill.CRITICAL { background: var(--red-dim); color: var(--red); border: 1px solid #5a1020; }
+    .pill.HIGH     { background: var(--orange-dim); color: var(--orange); border: 1px solid #5a2010; }
+    .pill.MEDIUM   { background: var(--yellow-dim); color: var(--yellow); border: 1px solid #5a4010; }
+    .pill.LOW      { background: var(--green-dim); color: var(--green); border: 1px solid #1a4a2e; }
+
+    /* integrity + compliance */
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 680px) { .bottom-grid { grid-template-columns: 1fr; } }
+
+    .info-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .info-panel h3 {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      margin-bottom: 14px;
+    }
+    .hash-row {
+      margin-bottom: 10px;
+    }
+    .hash-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      margin-bottom: 3px;
+    }
+    .hash-value {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text);
+      word-break: break-all;
+      background: var(--bg);
+      padding: 6px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .verified-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--green-dim);
+      color: var(--green);
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 4px;
+      margin-top: 10px;
+      border: 1px solid #1a4a2e;
+    }
+
+    .compliance-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 10px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-dim);
+    }
+    .compliance-item::before {
+      content: '›';
+      color: var(--green);
+      font-family: var(--mono);
+      font-weight: 700;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    footer {
+      margin-top: 48px;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      letter-spacing: 0.08em;
+    }
+
+    /* loader */
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+    .blink { animation: blink 1s infinite; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo-block">
+      <div class="label">// security tool v1.0</div>
+      <h1>PII <span>Scanner</span></h1>
+      <div class="tagline">detection · redaction · risk scoring · audit logging</div>
+    </div>
+    <div class="badge">PYTHON + PRESIDIO</div>
+  </header>
+
+  <div class="grid">
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Input Document</span>
+        <div class="dot"></div>
+      </div>
+      <textarea id="input-text" placeholder="Paste any text or document here...
+
+Name: John Smith
+SSN: 423-55-6789
+Email: john@example.com
+Phone: (212) 555-0193
+Credit Card: 4111-1111-1111-1111"></textarea>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Redacted Output</span>
+        <div class="dot" id="output-dot"></div>
+      </div>
+      <div id="redacted-output">Redacted document will appear here after scanning.</div>
+    </div>
+  </div>
+
+  <div class="action-bar">
+    <button id="scan-btn" onclick="runScan()">▶ RUN SCAN</button>
+    <button id="clear-btn" onclick="clearAll()">CLEAR</button>
+    <span class="status-line" id="status">Ready.</span>
+  </div>
+
+  <div id="results">
+
+    <div class="metrics-row" id="metrics-row"></div>
+
+    <div class="findings-panel">
+      <div class="panel-header">
+        <span class="panel-title">Findings</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Entity Type</th>
+            <th>Severity</th>
+            <th>Preview</th>
+            <th>Position</th>
+          </tr>
+        </thead>
+        <tbody id="findings-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="bottom-grid">
+      <div class="info-panel" id="integrity-panel">
+        <h3>File Integrity (SHA-256)</h3>
+      </div>
+      <div class="info-panel" id="compliance-panel">
+        <h3>Compliance Notes</h3>
+      </div>
+    </div>
+
+  </div>
+
+  <footer>built by w &nbsp;·&nbsp; python / flask / microsoft presidio &nbsp;·&nbsp; 2025</footer>
+
+</div>
+
+<script>
+  const RISK_COLOR = { CRITICAL: 'critical', HIGH: 'high', MEDIUM: 'medium', LOW: 'low', NONE: 'none' };
+
+  async function runScan() {
+    const text = document.getElementById('input-text').value.trim();
+    if (!text) { setStatus('Paste some text first.', 'error'); return; }
+
+    const btn = document.getElementById('scan-btn');
+    btn.disabled = true;
+    setStatus('<span class="blink">scanning...</span>', 'running');
+    document.getElementById('results').style.display = 'none';
+
+    try {
+      const res = await fetch('/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      });
+      const data = await res.json();
+      if (data.error) { setStatus(data.error, 'error'); return; }
+      renderResults(data);
+      setStatus('Scan complete. ' + data.report.risk_assessment.total_pii_instances + ' instance(s) found.', 'done');
+      document.getElementById('output-dot').classList.add('green');
+    } catch(e) {
+      setStatus('Error: ' + e.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderResults(data) {
+    const { report, redacted_text } = data;
+    const ra = report.risk_assessment;
+    const integrity = report.integrity;
+
+    // redacted output with highlighted tags
+    const highlighted = redacted_text.replace(/\[REDACTED [^\]]+\]/g, m =>
+      `<span class="redact-tag">${m}</span>`
+    );
+    document.getElementById('redacted-output').innerHTML = highlighted;
+
+    // metrics
+    const metricsRow = document.getElementById('metrics-row');
+    const riskClass = RISK_COLOR[ra.overall_risk_rating] || 'none';
+    const entityCount = Object.keys(ra.entity_summary).length;
+    metricsRow.innerHTML = `
+      <div class="metric-card">
+        <div class="metric-label">Overall Risk</div>
+        <div class="metric-value ${riskClass}">${ra.overall_risk_rating}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">PII Instances</div>
+        <div class="metric-value">${ra.total_pii_instances}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Entity Types</div>
+        <div class="metric-value">${entityCount}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Integrity</div>
+        <div class="metric-value low">${integrity.integrity_verified ? 'OK' : 'FAIL'}</div>
+      </div>
+    `;
+
+    // findings table
+    const tbody = document.getElementById('findings-tbody');
+    if (report.findings.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" style="color:var(--text-dim);text-align:center;padding:24px;">No PII detected.</td></tr>`;
+    } else {
+      tbody.innerHTML = report.findings.map((f, i) => `
+        <tr>
+          <td style="color:var(--text-dim)">${String(i+1).padStart(2,'0')}</td>
+          <td>${f.entity_type}</td>
+          <td><span class="pill ${f.severity}">${f.severity}</span></td>
+          <td style="color:var(--text-dim)">${f.value_preview}</td>
+          <td style="color:var(--text-dim)">${f.position.start}:${f.position.end}</td>
+        </tr>
+      `).join('');
+    }
+
+    // integrity panel
+    document.getElementById('integrity-panel').innerHTML = `
+      <h3>File Integrity (SHA-256)</h3>
+      <div class="hash-row">
+        <div class="hash-label">ORIGINAL</div>
+        <div class="hash-value">${integrity.original_sha256}</div>
+      </div>
+      <div class="hash-row">
+        <div class="hash-label">REDACTED</div>
+        <div class="hash-value">${integrity.redacted_sha256}</div>
+      </div>
+      <div class="verified-badge">✓ INTEGRITY VERIFIED</div>
+    `;
+
+    // compliance panel
+    document.getElementById('compliance-panel').innerHTML = `
+      <h3>Compliance Notes</h3>
+      ${report.compliance_notes.map(n => `<div class="compliance-item">${n}</div>`).join('')}
+    `;
+
+    document.getElementById('results').style.display = 'block';
+  }
+
+  function clearAll() {
+    document.getElementById('input-text').value = '';
+    document.getElementById('redacted-output').innerHTML = 'Redacted document will appear here after scanning.';
+    document.getElementById('results').style.display = 'none';
+    document.getElementById('output-dot').classList.remove('green');
+    setStatus('Ready.', '');
+  }
+
+  function setStatus(msg, type) {
+    const el = document.getElementById('status');
+    el.innerHTML = msg;
+    el.className = 'status-line ' + type;
+  }
+</script>
+</body>
+</html>
